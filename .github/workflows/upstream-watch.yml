@@ -43,7 +43,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "newer=true" >> "$GITHUB_OUTPUT"
 
-      - name: Test rebase and report through a failed run
+      - name: Test merge and report through a failed run
         if: steps.latest.outputs.newer == 'true'
         env:
           TAG: ${{ steps.latest.outputs.tag }}
