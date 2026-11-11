@@ -67,3 +67,6 @@ tests/mocks/fixtures/*.d.ts.map
 _serve*.ts
 _serve*.log
 sdd/
+
+# Types Claude Code writes beside a mod it loads from a folder
+claude-mods/*/.claude-plugin/types/
