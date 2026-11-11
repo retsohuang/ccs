@@ -46,10 +46,10 @@ the account and creates its instance without starting Claude, for an account who
 handled elsewhere.
 
 Releases are tagged `v<upstream-base>-retso.<n>` and nothing upgrades the fork automatically;
-a new version only arrives through a deliberate rebase onto upstream. There is no upstream pull
-request.
+a new version arrives through an Upstream sync: `/ccs-upstream-sync` merges upstream's newest
+stable tag into `main`. There is no upstream pull request.
 
-**Migrating back:** at each deliberate rebase, check whether upstream's `SHARED_ITEMS` has
+**Migrating back:** at each Upstream sync, check whether upstream's `SHARED_ITEMS` has
 gained `rules` and `agent-memory` entries, whether its `SUBCOMMAND_ALLOWED_SESSION_FLAGS` covers
 `remote-control`, whether its copy-back keeps the default model and effort, and whether its
 `ccs auth create` has a sign-in-only and a no-sign-in mode. The fork retires only when upstream
