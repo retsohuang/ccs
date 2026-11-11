@@ -23,3 +23,7 @@ _Avoid_: tracked keys
 **Record merge**:
 Combining a home's copy of `installed_plugins.json` with the canonical file one record at a time, a record being keyed by plugin id, scope and project path.
 _Avoid_: adoption, sync
+
+**Upstream sync**:
+Moving the fork onto a newer upstream stable release by merging that release's tag into the fork's `main`.
+_Avoid_: rebase, upstream update, pull upstream
