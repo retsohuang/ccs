@@ -1,10 +1,10 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2685,
-    "filesAffected": 284,
-    "hotpathOccurrences": 1238,
-    "hotpathFilesAffected": 165,
+    "totalOccurrences": 2686,
+    "filesAffected": 285,
+    "hotpathOccurrences": 1239,
+    "hotpathFilesAffected": 166,
     "topHotpathFiles": [
       {
         "file": "src/management/shared-manager/diverged-file-adopter.ts",
@@ -588,8 +588,8 @@
     },
     "loggerCoverage": {
       "filesWithCreateLogger": 68,
-      "totalSourceFiles": 784,
-      "coverageRatio": 0.0867,
+      "totalSourceFiles": 785,
+      "coverageRatio": 0.0866,
       "subdomainsWithZeroCreateLogger": [
         "api",
         "bin",
@@ -619,7 +619,7 @@
         },
         {
           "subdomain": "utils",
-          "count": 92,
+          "count": 93,
           "withLogger": 2
         },
         {
