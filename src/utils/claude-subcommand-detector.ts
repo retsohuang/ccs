@@ -20,22 +20,31 @@
  */
 
 /**
- * Known Claude CLI subcommands. Sourced from `claude --help` (v2.1.139).
+ * Known Claude CLI subcommands. Sourced from `claude --help` (v2.1.139). The
+ * background-session ones (`attach`, `kill`, `logs`, `respawn`, `rm`, `stop`)
+ * were added at v2.1.358, where `claude --settings <file> logs x` runs as a
+ * prompt, so they must never get a flag in front.
  * Keep in sync with upstream — additions are safe (over-skipping injection
  * for an unknown command is acceptable; under-skipping is the bug).
  */
 const CLAUDE_SUBCOMMANDS = new Set<string>([
   'agents',
+  'attach',
   'auth',
   'auto-mode',
   'doctor',
   'install',
+  'kill',
+  'logs',
   'mcp',
   'plugin',
   'plugins',
   'project',
   'remote-control',
+  'respawn',
+  'rm',
   'setup-token',
+  'stop',
   'ultrareview',
   'update',
   'upgrade',

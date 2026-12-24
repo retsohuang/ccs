@@ -33,6 +33,12 @@ describe('isClaudeSubcommandInvocation', () => {
       'upgrade',
       'auto-mode',
       'install',
+      'attach',
+      'kill',
+      'logs',
+      'respawn',
+      'rm',
+      'stop',
     ]) {
       expect(isClaudeSubcommandInvocation([cmd])).toBe(true);
     }
