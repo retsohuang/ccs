@@ -5,8 +5,11 @@
  * Covers update-cache helpers and launch-arg resolution for native Claude/Codex targets.
  */
 
-import { warn } from '../utils/ui';
+import * as fs from 'fs';
+import { info, warn } from '../utils/ui';
 import { resolveBrowserExposure } from '../utils/browser';
+import { getDefaultPinPath } from '../utils/claude-config-path';
+import { isClaudeSubcommandInvocation } from '../utils/claude-subcommand-detector';
 import { getBrowserConfig, getOfficialChannelsConfig } from '../config/config-loader-facade';
 import {
   buildOfficialChannelsArgs,
@@ -82,6 +85,23 @@ export async function showCachedUpdateNotification(): Promise<boolean> {
 
 // ========== Native Claude Launch Args ==========
 
+function withDefaultPin(args: string[]): string[] {
+  const pinPath = getDefaultPinPath();
+  if (isClaudeSubcommandInvocation(args) || !fs.existsSync(pinPath)) {
+    return args;
+  }
+
+  const terminator = args.indexOf('--');
+  const options = terminator === -1 ? args : args.slice(0, terminator);
+  // Claude Code reads only the last `--settings`, so the two cannot be combined.
+  if (options.some((arg) => arg === '--settings' || arg.startsWith('--settings='))) {
+    console.error(info('Default pin not applied: --settings was given'));
+    return args;
+  }
+
+  return ['--settings', pinPath, ...args];
+}
+
 export function resolveNativeClaudeLaunchArgs(
   args: string[],
   profileType: 'default' | 'account',
@@ -117,9 +137,9 @@ export function resolveNativeClaudeLaunchArgs(
     console.error(warn(environment.auth.orgRequirementMessage));
   }
 
-  if (!plan.applied) {
-    return args;
-  }
-
-  return buildOfficialChannelsArgs(args, plan.appliedChannels, plan.wantsPermissionBypass);
+  return withDefaultPin(
+    plan.applied
+      ? buildOfficialChannelsArgs(args, plan.appliedChannels, plan.wantsPermissionBypass)
+      : args
+  );
 }

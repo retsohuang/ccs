@@ -32,13 +32,17 @@ instances created by `ccs auth create`, with no external provisioning step. Seco
 `remote-control` subcommand (`SUBCOMMAND_ALLOWED_SESSION_FLAGS` in
 `src/utils/claude-subcommand-detector.ts`), so a standing
 `ccs <profile> remote-control --permission-mode bypassPermissions` server keeps the flag.
-Fourth: the default model and effort are pinned. When ccs copies a saved `settings.json` back, the
-target file wins for `model`, the top-level `effortLevel` and each
-`modelSettings.<model id>.effortLevel`, so a `/model` or `/effort` switch inside a session never
-becomes the default of a later one, and ccs prints one `[i] Kept defaults in settings.json` line
-on standard error for each saved value it drops. `ccs pin` shows the default and changes it on
-purpose: `ccs pin`, `ccs pin model <id>`, `ccs pin effort <level>` and
-`ccs pin effort <level> <id>`.
+Fourth: the default model and effort are pinned. `ccs pin` shows the default and changes it:
+`ccs pin`, `ccs pin model <id>`, `ccs pin effort <level>` and `ccs pin effort <level> <id>`. It keeps
+the pin in `~/.claude/default-pin.json`, and `ccs` and `ccs <account>` pass that file to Claude Code
+with `--settings`. The pin has its own file because Claude Code's model picker writes the `model`
+key of `settings.json`. `/model` and `/effort` still work inside a session, and the next new session
+is back on the pin. `--continue` and `/resume` keep the session's own model. Your own `--model` wins.
+Claude subcommands such as `ccs mcp` get no flag. With your own `--settings`, ccs leaves the pin out
+and says so on standard error. Without the pin file, Claude Code starts as usual. ccs also still
+protects `settings.json` when it copies a saved one back: the target file wins for `model`, the
+top-level `effortLevel` and each `modelSettings.<model id>.effortLevel`, and ccs prints one
+`[i] Kept defaults in settings.json` line on standard error for each saved value it drops.
 Fifth: `ccs auth create` takes `--login-only` and `--no-login`
 (`src/auth/commands/create-command.ts`). `--login-only` runs `claude auth login` in the new
 instance instead of a full Claude session, so the sign-in ends on its own. `--no-login` registers
@@ -51,9 +55,9 @@ stable tag into `main`. There is no upstream pull request.
 
 **Migrating back:** at each Upstream sync, check whether upstream's `SHARED_ITEMS` has
 gained `rules` and `agent-memory` entries, whether its `SUBCOMMAND_ALLOWED_SESSION_FLAGS` covers
-`remote-control`, whether its copy-back keeps the default model and effort, and whether its
-`ccs auth create` has a sign-in-only and a no-sign-in mode. The fork retires only when upstream
-carries all five.
+`remote-control`, whether a session can no longer change its default model and effort, whether its
+copy-back keeps them, and whether its `ccs auth create` has a sign-in-only and a no-sign-in mode.
+The fork retires only when upstream carries all five.
 
 > **[Docker]** `ghcr.io/kaitranntt/ccs-dashboard:latest` is deprecated. Use `ghcr.io/kaitranntt/ccs:latest` instead. See [#1251](https://github.com/kaitranntt/ccs/issues/1251) and [docker/README.md](docker/README.md#choosing-an-image) for migration details. To wire a sibling container to CLIProxy, see [Connect your app to CLIProxy](docker/README.md#connect-your-app-to-cliproxy).
 
