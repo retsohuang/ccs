@@ -9,11 +9,12 @@
  *   ccs pin effort <level>         Set the effort of the default model
  *   ccs pin effort <level> <id>    Set the effort of another model
  *
- * Writes one key of ~/.claude/settings.json through its link and never runs git.
+ * Keeps both in ~/.claude/default-pin.json, writes through its link and never runs git.
  */
 
 import * as fs from 'fs';
-import { getClaudeSettingsPath } from '../utils/claude-config-path';
+import * as path from 'path';
+import { getDefaultPinPath } from '../utils/claude-config-path';
 import { fail, info, initUI, ok } from '../utils/ui';
 import { formatDisplayPath, parseSettingsObject } from './persist-command/secure-file';
 
@@ -84,18 +85,32 @@ function readEffort(settings: Settings, modelId: string): string | undefined {
   return typeof entry.effortLevel === 'string' ? entry.effortLevel : undefined;
 }
 
-function readSettings(): Settings {
-  return parseSettingsObject(fs.readFileSync(getClaudeSettingsPath(), 'utf8'), 'settings.json');
+function readPin(): Settings {
+  let content: string;
+  try {
+    content = fs.readFileSync(getDefaultPinPath(), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+  return parseSettingsObject(content, 'default-pin.json');
 }
 
-/** Replace the tracked file behind the settings link, keeping the link and the file mode. */
-function writeSettings(settings: Settings): void {
-  const target = fs.realpathSync(getClaudeSettingsPath());
-  const mode = fs.statSync(target).mode & 0o777;
+function writePin(settings: Settings): void {
+  const pinPath = getDefaultPinPath();
+  let target = pinPath;
+  let mode = 0o644;
+  if (fs.lstatSync(pinPath, { throwIfNoEntry: false })) {
+    target = fs.realpathSync(pinPath);
+    mode = fs.statSync(target).mode & 0o777;
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   const tempPath = `${target}.ccs-pin-${process.pid}-${Date.now()}`;
   try {
     const descriptor = fs.openSync(tempPath, 'wx', mode);
     try {
+      // The umask narrows the mode given to open.
+      fs.fchmodSync(descriptor, mode);
       fs.writeFileSync(descriptor, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
       fs.fsyncSync(descriptor);
     } finally {
@@ -108,11 +123,6 @@ function writeSettings(settings: Settings): void {
   }
 }
 
-async function runCopyBack(): Promise<void> {
-  const SharedManager = (await import('../management/shared-manager')).default;
-  new SharedManager().ensureSharedDirectories();
-}
-
 function showDefault(settings: Settings): number {
   const model = readDefaultModel(settings);
   const effort = model ? readEffort(settings, stripOneMillionSuffix(model)) : undefined;
@@ -121,29 +131,27 @@ function showDefault(settings: Settings): number {
   return 0;
 }
 
-async function pinModel(settings: Settings, id: string): Promise<number> {
+function pinModel(settings: Settings, id: string): number {
   const current = readDefaultModel(settings);
   if (current === id) {
     console.log(info(`Default model is already ${id}`));
     return 0;
   }
 
-  await runCopyBack();
-  const fresh = readSettings();
-  fresh.model = id;
-  writeSettings(fresh);
+  settings.model = id;
+  writePin(settings);
   console.log(ok(`Default model: ${current ?? 'not set'} -> ${id}`));
   console.log(
-    info(`New sessions start on it. Written to ${formatDisplayPath(getClaudeSettingsPath())}`)
+    info(`New sessions start on it. Written to ${formatDisplayPath(getDefaultPinPath())}`)
   );
+  const plainId = stripOneMillionSuffix(id);
+  if (!isAlias(id) && !readEffort(settings, plainId)) {
+    console.log(info(`No effort saved for ${plainId}. Set it: ccs pin effort high`));
+  }
   return 0;
 }
 
-async function pinEffort(
-  settings: Settings,
-  level: string,
-  explicitId: string | undefined
-): Promise<number> {
+function pinEffort(settings: Settings, level: string, explicitId: string | undefined): number {
   let modelId: string;
   if (explicitId !== undefined) {
     modelId = stripOneMillionSuffix(explicitId);
@@ -165,7 +173,7 @@ async function pinEffort(
   }
 
   if (settings.modelSettings !== undefined && !isRecord(settings.modelSettings)) {
-    console.error(fail('modelSettings in settings.json is not an object'));
+    console.error(fail('modelSettings in default-pin.json is not an object'));
     return 1;
   }
 
@@ -175,14 +183,12 @@ async function pinEffort(
     return 0;
   }
 
-  await runCopyBack();
-  const fresh = readSettings();
-  const modelSettings = isRecord(fresh.modelSettings) ? fresh.modelSettings : {};
+  const modelSettings = isRecord(settings.modelSettings) ? settings.modelSettings : {};
   const existingEntry = modelSettings[modelId];
   const entry = isRecord(existingEntry) ? existingEntry : {};
   modelSettings[modelId] = { ...entry, effortLevel: level };
-  fresh.modelSettings = modelSettings;
-  writeSettings(fresh);
+  settings.modelSettings = modelSettings;
+  writePin(settings);
   console.log(ok(`Effort for ${modelId}: ${current ?? 'not set'} -> ${level}`));
   return 0;
 }
@@ -211,20 +217,22 @@ export async function runPinCommand(args: string[]): Promise<number> {
 
   let settings: Settings;
   try {
-    settings = readSettings();
+    settings = readPin();
   } catch (error) {
     console.error(
-      fail(`Cannot read ${formatDisplayPath(getClaudeSettingsPath())}: ${(error as Error).message}`)
+      fail(`Cannot read ${formatDisplayPath(getDefaultPinPath())}: ${(error as Error).message}`)
     );
     return 1;
   }
 
   try {
     if (request.kind === 'show') return showDefault(settings);
-    if (request.kind === 'model') return await pinModel(settings, request.id);
-    return await pinEffort(settings, request.level, request.id);
+    if (request.kind === 'model') return pinModel(settings, request.id);
+    return pinEffort(settings, request.level, request.id);
   } catch (error) {
-    console.error(fail(`Cannot write settings: ${(error as Error).message}`));
+    console.error(
+      fail(`Cannot write ${formatDisplayPath(getDefaultPinPath())}: ${(error as Error).message}`)
+    );
     return 1;
   }
 }

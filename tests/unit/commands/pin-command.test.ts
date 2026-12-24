@@ -15,18 +15,18 @@ describe('ccs pin', () => {
   let errorLines: string[] = [];
 
   const stripAnsi = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, '');
+  const pinPath = () => path.join(tempRoot, '.claude', 'default-pin.json');
   const claudeSettingsPath = () => path.join(tempRoot, '.claude', 'settings.json');
-  const trackedPath = () => path.join(tempRoot, 'repo', 'settings.json');
-  const sharedSettingsPath = () => path.join(tempRoot, '.ccs', 'shared', 'settings.json');
+  const trackedPath = () => path.join(tempRoot, 'repo', 'default-pin.json');
   const readTracked = () => fs.readFileSync(trackedPath(), 'utf8');
   const readTrackedJson = () => JSON.parse(readTracked()) as Record<string, unknown>;
 
   function writeTracked(value: unknown): void {
     fs.mkdirSync(path.dirname(trackedPath()), { recursive: true });
-    fs.mkdirSync(path.dirname(claudeSettingsPath()), { recursive: true });
+    fs.mkdirSync(path.dirname(pinPath()), { recursive: true });
     fs.writeFileSync(trackedPath(), `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-    fs.rmSync(claudeSettingsPath(), { force: true });
-    fs.symlinkSync(trackedPath(), claudeSettingsPath());
+    fs.rmSync(pinPath(), { force: true });
+    fs.symlinkSync(trackedPath(), pinPath());
   }
 
   function changedLines(before: string, after: string): string[] {
@@ -100,11 +100,104 @@ describe('ccs pin', () => {
       expect(logLines).toEqual(['Default model:  claude-opus-5-5', 'Default effort: not set']);
     });
 
-    it('fails with the [X] mark when the settings file is missing', async () => {
-      expect(await pin()).toBe(1);
+    it('prints not set for both and creates nothing when there is no pin file', async () => {
+      expect(await pin()).toBe(0);
+
+      expect(logLines).toEqual(['Default model:  not set', 'Default effort: not set']);
+      expect(fs.existsSync(pinPath())).toBe(false);
+    });
+  });
+
+  describe('the pin file', () => {
+    it('never reads or writes settings.json', async () => {
+      fs.mkdirSync(path.dirname(claudeSettingsPath()), { recursive: true });
+      const settings = '{"model":"opus",   "effortLevel":"low"}';
+      fs.writeFileSync(claudeSettingsPath(), settings, 'utf8');
+
+      expect(await pin()).toBe(0);
+      expect(logLines).toEqual(['Default model:  not set', 'Default effort: not set']);
+
+      expect(await pin('model', 'claude-opus-5-6')).toBe(0);
+      expect(await pin('effort', 'high')).toBe(0);
+
+      expect(fs.readFileSync(claudeSettingsPath(), 'utf8')).toBe(settings);
+    });
+
+    it('is the one in the main home when CLAUDE_CONFIG_DIR names an instance', async () => {
+      const instance = path.join(tempRoot, '.ccs', 'instances', 'work');
+      fs.mkdirSync(instance, { recursive: true });
+      process.env.CLAUDE_CONFIG_DIR = instance;
+
+      expect(await pin('model', 'claude-opus-5-6')).toBe(0);
+      expect(await pin('effort', 'high')).toBe(0);
+
+      expect(JSON.parse(fs.readFileSync(pinPath(), 'utf8'))).toEqual({
+        model: 'claude-opus-5-6',
+        modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } },
+      });
+      expect(fs.readdirSync(instance)).toEqual([]);
+    });
+
+    it('is created with mode 0644 by the first model pin', async () => {
+      expect(await pin('model', 'claude-opus-5-6')).toBe(0);
+
+      expect(JSON.parse(fs.readFileSync(pinPath(), 'utf8'))).toEqual({ model: 'claude-opus-5-6' });
+      expect(fs.lstatSync(pinPath()).isFile()).toBe(true);
+      if (process.platform !== 'win32') {
+        expect(fs.statSync(pinPath()).mode & 0o777).toBe(0o644);
+      }
+    });
+
+    it('is created by an effort pin that names its model', async () => {
+      expect(await pin('effort', 'xhigh', 'claude-opus-5-6')).toBe(0);
+
+      expect(JSON.parse(fs.readFileSync(pinPath(), 'utf8'))).toEqual({
+        modelSettings: { 'claude-opus-5-6': { effortLevel: 'xhigh' } },
+      });
+    });
+
+    it('asks for a model when an effort pin finds no file, and creates none', async () => {
+      expect(await pin('effort', 'high')).toBe(1);
+
+      expect(errorLines).toEqual([
+        '[X] No default model is set. Name the model: ccs pin effort high <id>',
+      ]);
+      expect(fs.existsSync(pinPath())).toBe(false);
+    });
+
+    it('keeps the file mode of the link target', async () => {
+      if (process.platform === 'win32') return;
+      writeTracked({ model: 'claude-fable-5-1' });
+      fs.chmodSync(trackedPath(), 0o664);
+
+      expect(await pin('model', 'claude-opus-5-6')).toBe(0);
+
+      expect(fs.statSync(trackedPath()).mode & 0o777).toBe(0o664);
+    });
+
+    for (const args of [[], ['model', 'claude-opus-5-6'], ['effort', 'high', 'claude-opus-5-6']]) {
+      it(`refuses invalid JSON and leaves it alone for ccs pin ${JSON.stringify(args)}`, async () => {
+        fs.mkdirSync(path.dirname(pinPath()), { recursive: true });
+        fs.writeFileSync(pinPath(), '{"model":', 'utf8');
+
+        expect(await pin(...args)).toBe(1);
+
+        expect(errorLines).toHaveLength(1);
+        expect(errorLines[0].startsWith('[X] Cannot read ~/.claude/default-pin.json:')).toBe(true);
+        expect(fs.readFileSync(pinPath(), 'utf8')).toBe('{"model":');
+      });
+    }
+
+    it('fails on a dangling link and leaves the link in place', async () => {
+      fs.mkdirSync(path.dirname(pinPath()), { recursive: true });
+      fs.symlinkSync(trackedPath(), pinPath());
+
+      expect(await pin('model', 'claude-opus-5-6')).toBe(1);
 
       expect(errorLines).toHaveLength(1);
-      expect(errorLines[0].startsWith('[X] Cannot read')).toBe(true);
+      expect(errorLines[0].startsWith('[X] Cannot write ~/.claude/default-pin.json:')).toBe(true);
+      expect(fs.readlinkSync(pinPath())).toBe(trackedPath());
+      expect(fs.existsSync(trackedPath())).toBe(false);
     });
   });
 
@@ -118,10 +211,11 @@ describe('ccs pin', () => {
       const after = readTracked();
       expect(changedLines(before, after)).toEqual(['  "model": "claude-sonnet-5-5",']);
       expect(after.endsWith('}\n')).toBe(true);
-      expect(fs.lstatSync(claudeSettingsPath()).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(pinPath()).isSymbolicLink()).toBe(true);
       expect(logLines).toEqual([
         '[OK] Default model: claude-fable-5-1 -> claude-sonnet-5-5',
-        '[i] New sessions start on it. Written to ~/.claude/settings.json',
+        '[i] New sessions start on it. Written to ~/.claude/default-pin.json',
+        '[i] No effort saved for claude-sonnet-5-5. Set it: ccs pin effort high',
       ]);
     });
 
@@ -152,25 +246,39 @@ describe('ccs pin', () => {
       expect(logLines).toEqual(['[i] Default model is already claude-fable-5-1']);
     });
 
-    it('keeps a waiting saved file as a conflict copy before the write', async () => {
-      writeTracked({ model: 'claude-fable-5-1', alwaysThinkingEnabled: true });
-      fs.mkdirSync(path.dirname(sharedSettingsPath()), { recursive: true });
-      const saved = { model: 'sonnet', alwaysThinkingEnabled: false };
-      fs.writeFileSync(sharedSettingsPath(), `${JSON.stringify(saved, null, 2)}\n`, 'utf8');
-      const later = new Date(fs.statSync(trackedPath()).mtimeMs + 2_000);
-      fs.utimesSync(sharedSettingsPath(), later, later);
+    it('names the plain id when a 1M model has no saved effort', async () => {
+      writeTracked({ model: 'claude-fable-5-1' });
 
-      expect(await pin('model', 'claude-sonnet-5-5')).toBe(0);
+      expect(await pin('model', 'claude-opus-5-6[1m]')).toBe(0);
 
-      expect(readTrackedJson()).toEqual({
-        model: 'claude-sonnet-5-5',
-        alwaysThinkingEnabled: true,
+      expect(logLines).toContain(
+        '[i] No effort saved for claude-opus-5-6. Set it: ccs pin effort high'
+      );
+    });
+
+    it('prints no effort hint when one is saved for the new model', async () => {
+      writeTracked({
+        model: 'claude-fable-5-1',
+        modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } },
       });
-      expect(
-        JSON.parse(fs.readFileSync(`${sharedSettingsPath()}.ccs-shared-conflict`, 'utf8'))
-      ).toEqual(saved);
-      expect(fs.lstatSync(sharedSettingsPath()).isSymbolicLink()).toBe(true);
-      expect(fs.lstatSync(claudeSettingsPath()).isSymbolicLink()).toBe(true);
+
+      expect(await pin('model', 'claude-opus-5-6[1m]')).toBe(0);
+
+      expect(logLines).toEqual([
+        '[OK] Default model: claude-fable-5-1 -> claude-opus-5-6[1m]',
+        '[i] New sessions start on it. Written to ~/.claude/default-pin.json',
+      ]);
+    });
+
+    it('prints no effort hint for an alias', async () => {
+      writeTracked({ model: 'claude-fable-5-1' });
+
+      expect(await pin('model', 'opus')).toBe(0);
+
+      expect(logLines).toEqual([
+        '[OK] Default model: claude-fable-5-1 -> opus',
+        '[i] New sessions start on it. Written to ~/.claude/default-pin.json',
+      ]);
     });
   });
 
@@ -186,7 +294,7 @@ describe('ccs pin', () => {
 
       expect(changedLines(before, readTracked())).toEqual(['      "effortLevel": "xhigh"']);
       expect(logLines).toEqual(['[OK] Effort for claude-sonnet-5-5: high -> xhigh']);
-      expect(fs.lstatSync(claudeSettingsPath()).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(pinPath()).isSymbolicLink()).toBe(true);
     });
 
     it('sets the effort of another model without moving the default', async () => {

@@ -34,3 +34,7 @@ export function getClaudeUserConfigPath(): string {
 export function getClaudeSettingsPath(): string {
   return path.join(getClaudeConfigDir(), 'settings.json');
 }
+
+export function getDefaultPinPath(): string {
+  return path.join(getDefaultClaudeConfigDir(), 'default-pin.json');
+}
