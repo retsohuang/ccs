@@ -2,7 +2,6 @@
   "includeGitInstructions": false,
   "enabledPlugins": {
     "sdd@sdd": true,
-    "sdd-grill-pane@sdd": true,
     "mattpocock-skills@mattpocock": true
   },
   "extraKnownMarketplaces": {
