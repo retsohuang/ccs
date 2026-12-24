@@ -160,7 +160,7 @@ describe('ccs pin', () => {
       expect(await pin('effort', 'high')).toBe(1);
 
       expect(errorLines).toEqual([
-        '[X] No default model is set. Name the model: ccs pin effort high <id>',
+        '[X] No default model is set. Name one: ccs pin effort high opus',
       ]);
       expect(fs.existsSync(pinPath())).toBe(false);
     });
@@ -368,6 +368,83 @@ describe('ccs pin', () => {
       expect(logLines).toEqual(['[OK] Effort for claude-fable-5-1: not set -> low']);
     });
 
+    describe('short names', () => {
+      for (const name of ['opus', 'sonnet', 'haiku', 'fable']) {
+        it(`saves the effort of the default model ${name} under that name`, async () => {
+          writeTracked({ model: name });
+
+          expect(await pin('effort', 'high')).toBe(0);
+
+          expect(readTrackedJson()).toEqual({
+            model: name,
+            modelSettings: { [name]: { effortLevel: 'high' } },
+          });
+          expect(logLines).toEqual([`[OK] Effort for ${name}: not set -> high`]);
+        });
+      }
+
+      it('accepts a short name as the named model, in any case and with the 1M suffix', async () => {
+        writeTracked({ model: 'claude-fable-5-1' });
+
+        expect(await pin('effort', 'xhigh', 'Sonnet[1m]')).toBe(0);
+
+        expect(readTrackedJson().modelSettings).toEqual({ sonnet: { effortLevel: 'xhigh' } });
+      });
+
+      it('removes full-name efforts of the same family, which would win, and says so', async () => {
+        writeTracked({
+          model: 'opus',
+          modelSettings: {
+            'claude-opus-5-6': { effortLevel: 'high' },
+            'claude-opus-5-5': { note: 'keep', effortLevel: 'xhigh' },
+            'claude-sonnet-5-6': { effortLevel: 'high' },
+          },
+        });
+
+        expect(await pin('effort', 'low')).toBe(0);
+
+        expect(readTrackedJson().modelSettings).toEqual({
+          'claude-opus-5-5': { note: 'keep' },
+          'claude-sonnet-5-6': { effortLevel: 'high' },
+          opus: { effortLevel: 'low' },
+        });
+        expect(logLines).toEqual([
+          '[OK] Effort for opus: not set -> low',
+          '[i] Removed the effort of claude-opus-5-6 (high): it would win over opus',
+          '[i] Removed the effort of claude-opus-5-5 (xhigh): it would win over opus',
+        ]);
+      });
+
+      it('still removes a winning full-name effort when the short name has the level', async () => {
+        writeTracked({
+          model: 'opus',
+          modelSettings: {
+            opus: { effortLevel: 'high' },
+            'claude-opus-5-6': { effortLevel: 'low' },
+          },
+        });
+
+        expect(await pin('effort', 'high')).toBe(0);
+
+        expect(readTrackedJson().modelSettings).toEqual({ opus: { effortLevel: 'high' } });
+      });
+
+      it('shows a full-name effort that wins over the short name', async () => {
+        writeTracked({
+          model: 'opus',
+          modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } },
+        });
+
+        expect(await pin()).toBe(0);
+
+        expect(logLines).toEqual([
+          'Default model:  opus',
+          'Default effort: not set',
+          '[i] claude-opus-5-6 has its own effort: high',
+        ]);
+      });
+    });
+
     describe('refusals', () => {
       const refusals: {
         label: string;
@@ -376,16 +453,10 @@ describe('ccs pin', () => {
         line: string;
       }[] = [
         {
-          label: 'an alias for the model',
+          label: 'a short name that can mean several models',
           state: { model: 'claude-fable-5-1' },
-          args: ['effort', 'xhigh', 'opus'],
-          line: '[X] opus is an alias. Use the full model id, for example claude-opus-5-5',
-        },
-        {
-          label: 'an alias with the 1M suffix',
-          state: { model: 'claude-fable-5-1' },
-          args: ['effort', 'xhigh', 'sonnet[1m]'],
-          line: '[X] sonnet[1m] is an alias. Use the full model id, for example claude-opus-5-5',
+          args: ['effort', 'xhigh', 'opusplan'],
+          line: '[X] opusplan can mean more than one model. Name one: ccs pin effort xhigh opus',
         },
         {
           label: 'a level Claude Code cannot save',
@@ -394,16 +465,16 @@ describe('ccs pin', () => {
           line: '[X] max cannot be saved as a default. Use low, medium, high or xhigh',
         },
         {
-          label: 'an alias as the default model',
-          state: { model: 'fable' },
+          label: 'a default model that can mean several models',
+          state: { model: 'best' },
           args: ['effort', 'xhigh'],
-          line: '[X] The default model fable is an alias. Name the model: ccs pin effort xhigh <id>',
+          line: '[X] best can mean more than one model. Name one: ccs pin effort xhigh opus',
         },
         {
           label: 'a file with no model key',
           state: { theme: 'dark' },
           args: ['effort', 'xhigh'],
-          line: '[X] No default model is set. Name the model: ccs pin effort xhigh <id>',
+          line: '[X] No default model is set. Name one: ccs pin effort xhigh opus',
         },
       ];
 

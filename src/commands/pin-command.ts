@@ -4,10 +4,10 @@
  * Show or change the default model and effort for new sessions.
  *
  * Usage:
- *   ccs pin                        Show the default model and its effort
- *   ccs pin model <id>             Set the default model
- *   ccs pin effort <level>         Set the effort of the default model
- *   ccs pin effort <level> <id>    Set the effort of another model
+ *   ccs pin                           Show the default model and its effort
+ *   ccs pin model <model>             Set the default model
+ *   ccs pin effort <level>            Set the effort of the default model
+ *   ccs pin effort <level> <model>    Set the effort of another model
  *
  * Keeps both in ~/.claude/default-pin.json, writes through its link and never runs git.
  */
@@ -19,17 +19,10 @@ import { fail, info, initUI, ok } from '../utils/ui';
 import { formatDisplayPath, parseSettingsObject } from './persist-command/secure-file';
 
 const EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh'];
-const MODEL_ALIASES: readonly string[] = [
-  'default',
-  'best',
-  'fable',
-  'sonnet',
-  'opus',
-  'haiku',
-  'opusplan',
-];
+const FAMILY_ALIASES: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
+const MULTI_MODEL_ALIASES: readonly string[] = ['default', 'best', 'opusplan'];
 const ONE_MILLION_SUFFIX = '[1m]';
-const EXAMPLE_MODEL_ID = 'claude-opus-5-5';
+const EXAMPLE_MODEL_ID = 'claude-opus-5-6';
 
 type Settings = Record<string, unknown>;
 
@@ -51,12 +44,13 @@ function parsePinArgs(args: string[]): PinRequest | null {
 
 function printUsage(): void {
   console.error('Usage:');
-  console.error('  ccs pin                        Show the default model and its effort');
-  console.error('  ccs pin model <id>             Set the default model');
-  console.error('  ccs pin effort <level>         Set the effort of the default model');
-  console.error('  ccs pin effort <level> <id>    Set the effort of another model');
+  console.error('  ccs pin                           Show the default model and its effort');
+  console.error('  ccs pin model <model>             Set the default model');
+  console.error('  ccs pin effort <level>            Set the effort of the default model');
+  console.error('  ccs pin effort <level> <model>    Set the effort of another model');
   console.error('');
   console.error(`Levels: ${EFFORT_LEVELS.join(', ')}`);
+  console.error(`Models: ${FAMILY_ALIASES.join(', ')}, or a full name such as ${EXAMPLE_MODEL_ID}`);
 }
 
 function stripOneMillionSuffix(modelId: string): string {
@@ -65,8 +59,18 @@ function stripOneMillionSuffix(modelId: string): string {
     : modelId;
 }
 
-function isAlias(modelId: string): boolean {
-  return MODEL_ALIASES.includes(stripOneMillionSuffix(modelId).toLowerCase());
+function isFamilyAlias(modelId: string): boolean {
+  return FAMILY_ALIASES.includes(stripOneMillionSuffix(modelId).toLowerCase());
+}
+
+function isMultiModelAlias(modelId: string): boolean {
+  return MULTI_MODEL_ALIASES.includes(stripOneMillionSuffix(modelId).toLowerCase());
+}
+
+/** The key Claude Code reads the effort of this model from. */
+function effortKey(modelId: string): string {
+  const plainId = stripOneMillionSuffix(modelId);
+  return isFamilyAlias(plainId) ? plainId.toLowerCase() : plainId;
 }
 
 function isRecord(value: unknown): value is Settings {
@@ -83,6 +87,17 @@ function readEffort(settings: Settings, modelId: string): string | undefined {
   const entry = modelSettings[modelId];
   if (!isRecord(entry)) return undefined;
   return typeof entry.effortLevel === 'string' ? entry.effortLevel : undefined;
+}
+
+/** Claude Code takes the effort of a full model name over the one of its family alias. */
+function effortsThatWinOver(settings: Settings, key: string): { id: string; effort: string }[] {
+  if (!isFamilyAlias(key) || !isRecord(settings.modelSettings)) return [];
+  return Object.keys(settings.modelSettings)
+    .filter((id) => id.startsWith(`claude-${key}-`))
+    .flatMap((id) => {
+      const effort = readEffort(settings, id);
+      return effort ? [{ id, effort }] : [];
+    });
 }
 
 function readPin(): Settings {
@@ -125,9 +140,13 @@ function writePin(settings: Settings): void {
 
 function showDefault(settings: Settings): number {
   const model = readDefaultModel(settings);
-  const effort = model ? readEffort(settings, stripOneMillionSuffix(model)) : undefined;
+  const key = model ? effortKey(model) : undefined;
+  const effort = key ? readEffort(settings, key) : undefined;
   console.log(`Default model:  ${model ?? 'not set'}`);
   console.log(`Default effort: ${effort ?? 'not set'}`);
+  for (const winner of key ? effortsThatWinOver(settings, key) : []) {
+    console.log(info(`${winner.id} has its own effort: ${winner.effort}`));
+  }
   return 0;
 }
 
@@ -145,32 +164,24 @@ function pinModel(settings: Settings, id: string): number {
     info(`New sessions start on it. Written to ${formatDisplayPath(getDefaultPinPath())}`)
   );
   const plainId = stripOneMillionSuffix(id);
-  if (!isAlias(id) && !readEffort(settings, plainId)) {
+  if (!isFamilyAlias(id) && !isMultiModelAlias(id) && !readEffort(settings, plainId)) {
     console.log(info(`No effort saved for ${plainId}. Set it: ccs pin effort high`));
   }
   return 0;
 }
 
 function pinEffort(settings: Settings, level: string, explicitId: string | undefined): number {
-  let modelId: string;
-  if (explicitId !== undefined) {
-    modelId = stripOneMillionSuffix(explicitId);
-  } else {
-    const defaultModel = readDefaultModel(settings);
-    if (!defaultModel) {
-      console.error(fail(`No default model is set. Name the model: ccs pin effort ${level} <id>`));
-      return 1;
-    }
-    if (isAlias(defaultModel)) {
-      console.error(
-        fail(
-          `The default model ${defaultModel} is an alias. Name the model: ccs pin effort ${level} <id>`
-        )
-      );
-      return 1;
-    }
-    modelId = stripOneMillionSuffix(defaultModel);
+  const requested = explicitId ?? readDefaultModel(settings);
+  const example = `ccs pin effort ${level} opus`;
+  if (!requested) {
+    console.error(fail(`No default model is set. Name one: ${example}`));
+    return 1;
   }
+  if (isMultiModelAlias(requested)) {
+    console.error(fail(`${requested} can mean more than one model. Name one: ${example}`));
+    return 1;
+  }
+  const modelId = effortKey(requested);
 
   if (settings.modelSettings !== undefined && !isRecord(settings.modelSettings)) {
     console.error(fail('modelSettings in default-pin.json is not an object'));
@@ -178,7 +189,8 @@ function pinEffort(settings: Settings, level: string, explicitId: string | undef
   }
 
   const current = readEffort(settings, modelId);
-  if (current === level) {
+  const winners = effortsThatWinOver(settings, modelId);
+  if (current === level && winners.length === 0) {
     console.log(info(`Effort for ${modelId} is already ${level}`));
     return 0;
   }
@@ -187,9 +199,18 @@ function pinEffort(settings: Settings, level: string, explicitId: string | undef
   const existingEntry = modelSettings[modelId];
   const entry = isRecord(existingEntry) ? existingEntry : {};
   modelSettings[modelId] = { ...entry, effortLevel: level };
+  for (const { id } of winners) {
+    const rest = { ...(modelSettings[id] as Settings) };
+    delete rest.effortLevel;
+    if (Object.keys(rest).length > 0) modelSettings[id] = rest;
+    else delete modelSettings[id];
+  }
   settings.modelSettings = modelSettings;
   writePin(settings);
   console.log(ok(`Effort for ${modelId}: ${current ?? 'not set'} -> ${level}`));
+  for (const { id, effort } of winners) {
+    console.log(info(`Removed the effort of ${id} (${effort}): it would win over ${modelId}`));
+  }
   return 0;
 }
 
@@ -204,13 +225,6 @@ export async function runPinCommand(args: string[]): Promise<number> {
   if (request.kind === 'effort' && !EFFORT_LEVELS.includes(request.level)) {
     console.error(
       fail(`${request.level} cannot be saved as a default. Use low, medium, high or xhigh`)
-    );
-    return 1;
-  }
-
-  if (request.kind === 'effort' && request.id !== undefined && isAlias(request.id)) {
-    console.error(
-      fail(`${request.id} is an alias. Use the full model id, for example ${EXAMPLE_MODEL_ID}`)
     );
     return 1;
   }

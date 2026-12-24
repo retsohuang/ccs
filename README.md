@@ -33,7 +33,9 @@ instances created by `ccs auth create`, with no external provisioning step. Seco
 `src/utils/claude-subcommand-detector.ts`), so a standing
 `ccs <profile> remote-control --permission-mode bypassPermissions` server keeps the flag.
 Fourth: the default model and effort are pinned. `ccs pin` shows the default and changes it:
-`ccs pin`, `ccs pin model <id>`, `ccs pin effort <level>` and `ccs pin effort <level> <id>`. It keeps
+`ccs pin`, `ccs pin model <model>`, `ccs pin effort <level>` and `ccs pin effort <level> <model>`.
+`<model>` is `opus`, `sonnet`, `haiku`, `fable` or a full name such as `claude-opus-5-6`. An effort
+set for a short name replaces the ones saved for full names of that family. It keeps
 the pin in `~/.claude/default-pin.json`, and `ccs` and `ccs <account>` pass that file to Claude Code
 with `--settings`. The pin has its own file because Claude Code's model picker writes the `model`
 key of `settings.json`. `/model` and `/effort` still work inside a session, and the next new session
