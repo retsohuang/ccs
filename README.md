@@ -52,8 +52,10 @@ the account and creates its instance without starting Claude, for an account who
 handled elsewhere.
 
 Releases are tagged `v<upstream-base>-retso.<n>` and nothing upgrades the fork automatically;
-a new version arrives through an Upstream sync: `/ccs-upstream-sync` merges upstream's newest
-stable tag into `main`. There is no upstream pull request.
+a new version arrives through an Upstream sync: `/upstream-sync` merges upstream's newest
+stable tag into `main`. The Upstream Watch workflow runs `fork-kit watch` every Monday and fails
+its run when there is a newer release. `.github/fork-kit.toml` holds the fork's settings and one
+entry for each feature above. There is no upstream pull request.
 
 **Migrating back:** at each Upstream sync, check whether upstream's `SHARED_ITEMS` has
 gained `rules` and `agent-memory` entries, whether its `SUBCOMMAND_ALLOWED_SESSION_FLAGS` covers

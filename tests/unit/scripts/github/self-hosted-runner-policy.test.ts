@@ -15,7 +15,7 @@ function workflowsDir() {
     // The fork has no self-hosted runner. Runs only on a schedule and on manual dispatch,
     // never on a pull request, and executes only code from the fork's main and upstream's
     // release tags. The token is read-only (permissions: contents: read).
-    'upstream-watch.yml': 'ubuntu-latest — fork has no self-hosted runner; schedule and dispatch only, read-only token',
+    'upstream-watch.yml': 'ubuntu-24.04 — fork has no self-hosted runner; schedule and dispatch only, read-only token',
     'ci.yml': 'ubuntu-latest — GitHub-hosted runner fallback when self-hosted cluster is offline',
     'push-ci.yml': 'ubuntu-latest — GitHub-hosted runner fallback when self-hosted cluster is offline',
     'docs-parity.yml': 'ubuntu-latest — GitHub-hosted runner fallback when self-hosted cluster is offline',
